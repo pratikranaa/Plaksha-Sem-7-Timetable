@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Course Timetable Builder - SEM 7</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f1f5f9;
+        }
+        .timetable-grid {
+            display: grid;
+            grid-template-columns: 60px repeat(6, 1fr);
+            grid-template-rows: 40px repeat(24, 36px); 
+            gap: 1px;
+            background-color: #e2e8f0;
+            border: 1px solid #e2e8f0;
+            position: relative;
+        }
+        .grid-cell {
+             background-color: #fff;
+        }
+        .day-header, .time-label {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+            font-weight: 600;
+            color: #475569;
+            background-color: #f8fafc;
+        }
+        .course-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+            gap: 12px;
+        }
+        .course-card {
+            transition: all 0.2s ease-in-out;
+            border-width: 1px;
+            border-top-width: 5px;
+        }
+        .course-card:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 6px 15px rgba(0,0,0,0.1);
+        }
+        .course-slot {
+            font-size: 12px;
+            padding: 6px;
+            border-radius: 6px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            color: #fff;
+            z-index: 10;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.15);
+            border: 1px solid rgba(255,255,255,0.2);
+            transition: all 0.2s ease;
+        }
+        .course-list-container::-webkit-scrollbar { width: 6px; }
+        .course-list-container::-webkit-scrollbar-track { background: #e2e8f0; border-radius: 10px; }
+        .course-list-container::-webkit-scrollbar-thumb { background: #94a3b8; border-radius: 10px; }
+        .course-list-container::-webkit-scrollbar-thumb:hover { background: #64748b; }
+        
+        .modal {
+            display: none;
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            overflow: auto;
+            background-color: rgba(0,0,0,0.6);
+            justify-content: center;
+            align-items: center;
+            backdrop-filter: blur(4px);
+        }
+        .modal-content {
+            background-color: #ffffff;
+            padding: 24px;
+            width: 90%;
+            max-width: 400px;
+            border-radius: 12px;
+            text-align: center;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+            animation: fadeIn 0.3s ease-out;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(-10px) scale(0.98); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div id="conflictModal" class="modal">
+        <div class="modal-content">
+            <h2 class="text-xl font-bold text-red-600 mb-4">Time Slot Conflict!</h2>
+            <p id="modal-text" class="text-gray-700"></p>
+            <button id="modalCloseBtn" class="mt-6 bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-6 rounded-lg transition-colors">Close</button>
+        </div>
+    </div>
+
+    <div class="max-w-screen-2xl mx-auto">
+        <header class="text-center mb-8">
+            <h1 class="text-3xl md:text-4xl font-bold text-gray-800">Course Timetable Builder</h1>
+            <p class="text-lg text-gray-500">Monsoon Semester 2025-26 - SEM 7</p>
+        </header>
+
+        <div class="flex flex-col lg:flex-row gap-8">
+
+            <aside class="lg:w-2/5 xl:w-1/3">
+                <div class="bg-white p-5 rounded-xl shadow-lg sticky top-8">
+                    <h2 class="text-xl font-semibold text-gray-800 mb-4">Available Courses</h2>
+                    <div class="course-list-container max-h-[65vh] overflow-y-auto pr-3">
+                        <div id="course-list" class="course-grid">
+                            <!-- Course cards will be injected here -->
+                        </div>
+                    </div>
+                    <div class="mt-4 pt-4 border-t border-gray-200">
+                        <div class="flex justify-between items-center mb-4">
+                            <h3 class="text-lg font-semibold text-gray-700">Total Credits:</h3>
+                            <span id="total-credits" class="text-3xl font-bold text-indigo-600">0</span>
+                        </div>
+                        <div class="grid grid-cols-2 gap-3">
+                            <button id="clearBtn" class="w-full bg-rose-500 hover:bg-rose-600 text-white font-semibold py-2.5 px-4 rounded-lg transition-all shadow-sm hover:shadow-md">Clear All</button>
+                            <button id="downloadBtn" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2.5 px-4 rounded-lg transition-all shadow-sm hover:shadow-md">Download PNG</button>
+                        </div>
+                    </div>
+                </div>
+            </aside>
+
+            <main class="lg:w-3/5 xl:w-2/3 flex-grow">
+                 <div id="timetable-container" class="bg-white p-4 rounded-xl shadow-lg overflow-x-auto">
+                    <div id="timetable" class="timetable-grid min-w-[1000px]">
+                        <!-- Timetable grid and course slots will be generated here -->
+                    </div>
+                </div>
+            </main>
+        </div>
+    </div>
+
+    <script>
+        // --- DATA ---
+        const courses = [
+            { id: "CS3173", title: "Theory of Computational Complexity", instructor: "Saeed Salehi", totalCredits: 3, slots: [{ day: "M", start: "15:30", end: "16:20", location: "1101" }, { day: "W", start: "15:30", end: "16:20", location: "1101" }, { day: "F", start: "15:00", end: "15:50", location: "1101" }] },
+            { id: "DS4101", title: "Human Technology Interaction", instructor: "Siddharth S", totalCredits: 3, slots: [{ day: "M", start: "10:00", end: "10:50", location: "1002" }, { day: "W", start: "10:00", end: "10:50", location: "1002" }, { day: "T", start: "14:00", end: "15:50", location: "1002" }] },
+            { id: "CS4102", title: "Intelligent computing & emerging IT architecture", instructor: "Ankur Nahar", totalCredits: 4, slots: [{ day: "M", start: "09:00", end: "09:50", location: "1002" }, { day: "W", start: "09:00", end: "09:50", location: "1002" }, { day: "F", start: "09:00", end: "09:50", location: "1002" }, { day: "TH", start: "14:00", end: "15:50", location: "1002" }] },
+            { id: "CS4800", title: "Computational Social Science", instructor: "Rajesh Sharma", totalCredits: 1, slots: [{ day: "T", start: "18:00", end: "18:50", location: "1104" }] },
+            { id: "AI4102", title: "Mechanism Design", instructor: "Mayank Bhardwaj", totalCredits: 1, slots: [{ day: "F", start: "10:00", end: "10:50", location: "2102" }] },
+            { id: "AI4101", title: "Machine Learning in Dynamic Environment", instructor: "Deepan M", totalCredits: 3, slots: [{ day: "T", start: "09:00", end: "10:15", location: "1002" }, { day: "TH", start: "09:00", end: "10:15", location: "1002" }] },
+            { id: "AI4103", title: "Machine Learning Systems", instructor: "Pankaj Pansari", totalCredits: 3, slots: [{ day: "M", start: "12:00", end: "12:50", location: "2102" }, { day: "W", start: "12:00", end: "12:50", location: "2102" }, { day: "F", start: "12:00", end: "12:50", location: "2102" }] },
+            { id: "CS3105", title: "Cryptography & Network Security", instructor: "Tapas Pandit", totalCredits: 4, slots: [{ day: "M", start: "14:00", end: "15:15", location: "1002" }, { day: "W", start: "14:00", end: "15:15", location: "1002" }, { day: "TH", start: "12:00", end: "12:50", location: "1002" }] },
+            { id: "DS4102", title: "Financial Econometrics", instructor: "TV Ramanathan", totalCredits: 3, slots: [{ day: "T", start: "14:00", end: "15:15", location: "A4-101" }, { day: "TH", start: "14:00", end: "15:15", location: "A4-101" }] },
+            { id: "EC3101", title: "Microeconomics of Development", instructor: "Prakarsh Singh", totalCredits: 4, slots: [{ day: "T", start: "14:00", end: "15:15", location: "1101" }, { day: "TH", start: "14:00", end: "15:15", location: "1101" }, { day: "M", start: "15:30", end: "16:20", location: "1102" }] },
+            { id: "EC4102", title: "Applied Econometrics", instructor: "Abhishek Dureja", totalCredits: 3, slots: [{ day: "M", start: "14:00", end: "15:15", location: "1102" }, { day: "W", start: "14:00", end: "15:15", location: "1102" }] },
+            { id: "BU3103", title: "Corporate & Business Strategy", instructor: "Bhavish Sood", totalCredits: 3, slots: [{ day: "M", start: "12:00", end: "12:50", location: "1102" }, { day: "W", start: "12:00", end: "12:50", location: "1102" }, { day: "F", start: "12:00", end: "12:50", location: "1102" }] },
+            { id: "EC3105", title: "Environmental Economics", instructor: "Vasudha Chopra", totalCredits: 4, slots: [{ day: "M", start: "11:30", end: "12:45", location: "1104" }, { day: "W", start: "11:30", end: "12:45", location: "1104" }, { day: "W", start: "15:30", end: "16:20", location: "1102" }] },
+            { id: "EB3101", title: "Gender in Economics and Business", instructor: "Karan Babbar", totalCredits: 3, slots: [{ day: "M", start: "10:00", end: "11:15", location: "1102" }, { day: "W", start: "10:00", end: "11:15", location: "1102" }] },
+            { id: "DS3004", title: "Stochastic Process for Data Science", instructor: "Sagar Pandhare, TV Ramanathan", totalCredits: 3, slots: [{ day: "M", start: "09:00", end: "09:50", location: "1102" }, { day: "W", start: "09:00", end: "09:50", location: "1102" }, { day: "F", start: "09:00", end: "09:50", location: "1102" }] },
+            { id: "CP3103", title: "Introduction to Microsystems", instructor: "Amruta Behera", totalCredits: 3, slots: [{ day: "M", start: "14:00", end: "15:15", location: "A4-101" }, { day: "W", start: "14:00", end: "15:15", location: "A4-101" }] },
+            { id: "RO4102", title: "Diagnostic Technologies", instructor: "S. Chauhan, S. Manjanna", totalCredits: 3, slots: [{ day: "W", start: "11:00", end: "11:50", location: "2203" }, { day: "F", start: "11:00", end: "11:50", location: "2203" }, { day: "M", start: "09:00", end: "10:50", location: "Robotics Lab" }] },
+            { id: "BE3005", title: "Engineering One Planet", instructor: "Vishal Garg", totalCredits: 4, slots: [{ day: "M", start: "11:00", end: "11:50", location: "1102" }, { day: "W", start: "11:00", end: "11:50", location: "1102" }, { day: "F", start: "11:00", end: "11:50", location: "1102" }] },
+            { id: "BE4102", title: "Translational Computational Biology", instructor: "Monika Sharma", totalCredits: 3, slots: [{ day: "M", start: "14:00", end: "15:15", location: "2203" }, { day: "W", start: "14:00", end: "15:15", location: "2203" }] },
+            { id: "BE3107", title: "Nucleic Acid & Protein Biosensors", instructor: "Navjot Kaur", totalCredits: 2, slots: [{ day: "T", start: "17:00", end: "17:50", location: "1001-A" }, { day: "TH", start: "12:00", end: "12:50", location: "1001-B" }, { day: "TH", start: "14:00", end: "15:50", location: "1001-A" }] },
+            { id: "BE4101", title: "Personalized Healthcare and Medicine", instructor: "Arshdeep Sidhu", totalCredits: 3, slots: [{ day: "M", start: "09:00", end: "09:50", location: "2203" }, { day: "W", start: "09:00", end: "09:50", location: "2203" }, { day: "F", start: "09:00", end: "09:50", location: "2203" }] },
+            { id: "RO3101", title: "Emerging Trends in Robotics", instructor: "Shashank Tamaskar", totalCredits: 1, slots: [{ day: "F", start: "14:00", end: "14:50", location: "A4-101" }] },
+            { id: "AS3101", title: "Foundations of Electromagnetics", instructor: "Vivek Deulkar", totalCredits: 4, slots: [{ day: "T", start: "11:00", end: "12:15", location: "2203" }, { day: "TH", start: "11:00", end: "12:15", location: "2203" }, { day: "S", start: "11:00", end: "11:50", location: "2203" }] },
+            { id: "ET3009", title: "Product Market Fit", instructor: "N/A", totalCredits: 2, slots: [{ day: "M", start: "16:30", end: "17:20", location: "2201" }, { day: "W", start: "16:30", end: "17:20", location: "2201" }] },
+            { id: "ET3010", title: "Entrepreneurial Leadership Seminar", instructor: "N/A", totalCredits: 1, slots: [{ day: "T", start: "12:00", end: "12:50", location: "2201" }] },
+            { id: "HS4101", title: "Global Food, Energy, Water Nexus", instructor: "Vishal Garg", totalCredits: 3, slots: [{ day: "M", start: "18:30", end: "19:20", location: "1002" }, { day: "W", start: "18:30", end: "19:20", location: "1002" }, { day: "F", start: "18:30", end: "19:20", location: "1002" }] },
+            { id: "HS3104", title: "Facing Earth", instructor: "Samuel Wright", totalCredits: 2, slots: [{ day: "T", start: "11:00", end: "11:50", location: "1102" }, { day: "TH", start: "11:00", end: "11:50", location: "1102" }] },
+            { id: "LS2002", title: "The Science of Being Human", instructor: "Shalini Sharma", totalCredits: 2, slots: [{ day: "T", start: "11:00", end: "11:50", location: "2102" }, { day: "TH", start: "11:00", end: "11:50", location: "2102" }] },
+            { id: "HS3105", title: "Narrative Twists", instructor: "Aditya Malik", totalCredits: 2, slots: [{ day: "T", start: "16:00", end: "16:50", location: "1102" }, { day: "TH", start: "16:00", end: "16:50", location: "1102" }] },
+            { id: "IL315", title: "ILGC-V", instructor: "C. L. Indira, A. Roy", totalCredits: 2, slots: [{ day: "S", start: "14:00", end: "17:50", location: "2201" }] },
+        ];
+        
+        const ui = {
+            courseList: document.getElementById('course-list'),
+            timetable: document.getElementById('timetable'),
+            clearBtn: document.getElementById('clearBtn'),
+            downloadBtn: document.getElementById('downloadBtn'),
+            totalCreditsEl: document.getElementById('total-credits'),
+            modal: document.getElementById('conflictModal'),
+            modalText: document.getElementById('modal-text'),
+            modalCloseBtn: document.getElementById('modalCloseBtn'),
+            timetableContainer: document.getElementById('timetable-container'),
+        };
+        
+        let state = {
+            selectedCourses: new Set(),
+            courseColorMap: {},
+            colorIndex: 0,
+        };
+        
+        const colors = ["#ef4444", "#f97316", "#eab308", "#84cc16", "#22c55e", "#14b8a6", "#06b6d4", "#3b82f6", "#8b5cf6", "#d946ef", "#f43f5e", "#a855f7", "#6366f1", "#ec4899", "#78716c"];
+
+        const timeToMinutes = (timeStr) => {
+            const [hours, minutes] = timeStr.split(':').map(Number);
+            return hours * 60 + minutes;
+        };
+
+        const populateCourseList = () => {
+            ui.courseList.innerHTML = '';
+            courses.forEach((course, index) => {
+                const color = colors[index % colors.length];
+                const card = document.createElement('div');
+                card.className = 'course-card bg-slate-50 p-3 rounded-lg';
+                card.style.borderColor = color;
+                card.innerHTML = `
+                    <label class="flex flex-col h-full cursor-pointer">
+                        <div class="flex-grow">
+                            <p class="font-semibold text-gray-800">${course.id}</p>
+                            <p class="text-xs text-gray-600 leading-tight mt-1">${course.title}</p>
+                            <p class="text-xs text-gray-500 mt-1 truncate">${course.instructor}</p>
+                        </div>
+                        <div class="flex justify-between items-center mt-2">
+                             <p class="text-xs text-gray-500 font-medium">Cr: ${course.totalCredits}</p>
+                             <input type="checkbox" data-course-id="${course.id}" class="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-2 focus:ring-indigo-500">
+                        </div>
+                    </label>
+                `;
+                ui.courseList.appendChild(card);
+            });
+        };
+
+        const createTimetableGrid = () => {
+            ui.timetable.innerHTML = '';
+            const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+            const startTime = 8;
+            const endTime = 20;
+            const fragment = document.createDocumentFragment();
+
+            fragment.appendChild(document.createElement('div'));
+            
+            days.forEach(day => {
+                const dayHeader = document.createElement('div');
+                dayHeader.className = 'day-header py-2';
+                dayHeader.textContent = day;
+                fragment.appendChild(dayHeader);
+            });
+
+            for (let i = startTime * 2; i < endTime * 2; i++) {
+                if (i % 2 === 0) {
+                    const timeLabel = document.createElement('div');
+                    timeLabel.className = 'time-label';
+                    timeLabel.style.gridRow = `${i - (startTime*2) + 2} / span 2`;
+                    timeLabel.textContent = `${(i/2).toString().padStart(2, '0')}:00`;
+                    fragment.appendChild(timeLabel);
+                }
+                
+                days.forEach(() => {
+                    const cell = document.createElement('div');
+                    cell.className = 'grid-cell';
+                    if (i % 2 !== 0) {
+                        cell.classList.add('border-t', 'border-dashed', 'border-gray-200');
+                    }
+                    fragment.appendChild(cell);
+                });
+            }
+            ui.timetable.appendChild(fragment);
+        };
+        
+        const renderTimetable = () => {
+            document.querySelectorAll('.course-slot').forEach(el => el.remove());
+
+            state.selectedCourses.forEach(courseId => {
+                const course = courses.find(c => c.id === courseId);
+                if (!course) return;
+
+                const color = state.courseColorMap[course.id];
+
+                course.slots.forEach(slot => {
+                    const startMinutes = timeToMinutes(slot.start);
+                    const endMinutes = timeToMinutes(slot.end);
+                    if (endMinutes <= startMinutes) return;
+
+                    const startRow = Math.floor((startMinutes - 8 * 60) / 30) + 2;
+                    const rowSpan = Math.ceil((endMinutes - startMinutes) / 30);
+                    
+                    const colMap = { 'M': 2, 'T': 3, 'W': 4, 'TH': 5, 'F': 6, 'S': 7 };
+                    const dayCol = colMap[slot.day];
+                    
+                    if(!dayCol) return;
+
+                    const courseDiv = document.createElement('div');
+                    courseDiv.className = 'course-slot';
+                    courseDiv.style.backgroundColor = color;
+                    courseDiv.style.gridColumnStart = dayCol;
+                    courseDiv.style.gridRowStart = startRow;
+                    courseDiv.style.gridRowEnd = `span ${rowSpan}`;
+                    
+                    courseDiv.innerHTML = `
+                        <div class="flex-grow overflow-hidden">
+                            <p class="font-bold">${course.id}</p>
+                            <p class="leading-tight" style="word-wrap: break-word;">${course.title}</p>
+                        </div>
+                        <p class="flex-shrink-0 font-semibold text-right mt-1">@ ${slot.location}</p>
+                    `;
+                    ui.timetable.appendChild(courseDiv);
+                });
+            });
+            updateTotalCredits();
+        };
+
+        const updateTotalCredits = () => {
+            const total = Array.from(state.selectedCourses).reduce((acc, courseId) => {
+                const course = courses.find(c => c.id === courseId);
+                return acc + (course ? course.totalCredits : 0);
+            }, 0);
+            ui.totalCreditsEl.textContent = total;
+        };
+
+        const checkForConflict = (newCourse) => {
+            for (const selectedCourseId of state.selectedCourses) {
+                const selectedCourse = courses.find(c => c.id === selectedCourseId);
+                for (const newSlot of newCourse.slots) {
+                    for (const selectedSlot of selectedCourse.slots) {
+                        if (newSlot.day === selectedSlot.day) {
+                            const newStart = timeToMinutes(newSlot.start);
+                            const newEnd = timeToMinutes(newSlot.end);
+                            const selectedStart = timeToMinutes(selectedSlot.start);
+                            const selectedEnd = timeToMinutes(selectedSlot.end);
+                            if (Math.max(newStart, selectedStart) < Math.min(newEnd, selectedEnd)) {
+                                return selectedCourse;
+                            }
+                        }
+                    }
+                }
+            }
+            return null;
+        };
+
+        const handleCourseSelection = (e) => {
+            const checkbox = e.target.closest('input[type="checkbox"]');
+            if (!checkbox) return;
+            
+            const courseId = checkbox.dataset.courseId;
+            const course = courses.find(c => c.id === courseId);
+
+            if (checkbox.checked) {
+                const conflict = checkForConflict(course);
+                if (conflict) {
+                    ui.modalText.innerHTML = `<strong>${course.title}</strong> conflicts with <strong>${conflict.title}</strong>. Please deselect the other course first.`;
+                    ui.modal.style.display = 'flex';
+                    checkbox.checked = false;
+                    return;
+                }
+                state.selectedCourses.add(courseId);
+                if (!state.courseColorMap[courseId]) {
+                    state.courseColorMap[courseId] = colors[state.colorIndex % colors.length];
+                    state.colorIndex++;
+                }
+            } else {
+                state.selectedCourses.delete(courseId);
+            }
+            renderTimetable();
+        };
+
+        const clearAll = () => {
+            state.selectedCourses.clear();
+            state.courseColorMap = {};
+            state.colorIndex = 0;
+            document.querySelectorAll('input[type="checkbox"]').forEach(cb => cb.checked = false);
+            renderTimetable();
+        };
+
+        const downloadTimetable = () => {
+            const timetableElement = ui.timetableContainer;
+            ui.downloadBtn.textContent = 'Downloading...';
+            ui.downloadBtn.disabled = true;
+            
+            html2canvas(timetableElement, {
+                // Use the element's full scroll dimensions
+                width: timetableElement.scrollWidth,
+                height: timetableElement.scrollHeight,
+                scale: 2,
+                backgroundColor: '#f1f5f9',
+                logging: false,
+                onclone: (doc) => {
+                    doc.getElementById('timetable-container').style.boxShadow = 'none';
+                }
+            }).then(canvas => {
+                const link = document.createElement('a');
+                link.download = 'my-timetable-sem7.png';
+                link.href = canvas.toDataURL('image/png');
+                link.click();
+                ui.downloadBtn.textContent = 'Download PNG';
+                ui.downloadBtn.disabled = false;
+            }).catch(err => {
+                console.error("Error downloading timetable:", err);
+                ui.downloadBtn.textContent = 'Download PNG';
+                ui.downloadBtn.disabled = false;
+            });
+        };
+
+        document.addEventListener('DOMContentLoaded', () => {
+            populateCourseList();
+            createTimetableGrid();
+            renderTimetable();
+
+            ui.courseList.addEventListener('change', handleCourseSelection);
+            ui.clearBtn.addEventListener('click', clearAll);
+            ui.downloadBtn.addEventListener('click', downloadTimetable);
+            ui.modalCloseBtn.addEventListener('click', () => ui.modal.style.display = 'none');
+            window.addEventListener('click', (event) => {
+                if (event.target == ui.modal) {
+                    ui.modal.style.display = "none";
+                }
+            });
+        });
+    </script>
+</body>
+</html>
